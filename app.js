@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WIDE = 1000, CELL_W = [560, 440, 280, 440, 360];   // 날짜 칸은 들어갈 낱말의 길이에 맞춘 너비
-const VERSION = 'english-writing-1';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'english-writing-2';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const LEVEL = '초등학교 5학년. EBS 기초 영문법 1권과 2권을 한 정도';
 
 // 수학 도우미와 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -196,7 +196,7 @@ function record(sh) {
 function write() {
   const sh = sheet(), w = work();
   return `<div class="write${view.busy ? ' busy' : ''}">
-    <div class="bar"><button class="back" data-act="home">처음으로</button><b class="who ${S.kids.indexOf(kid()) % 2 ? 'b' : ''}">${esc(label(kid()))}</b>${Note.bar()}<button class="main" data-act="grade" ${view.busy || count(w) === sh.items.length && w.date.every(done) ? 'disabled' : ''}>${view.busy ? '채점하고 있어요…' : '채점하기'}</button></div>
+    <div class="bar"><b class="who ${S.kids.indexOf(kid()) % 2 ? 'b' : ''}">${esc(label(kid()))}</b><button class="back" data-act="home">처음으로</button><div class="right">${Note.bar()}<button class="main" data-act="grade" ${view.busy || count(w) === sh.items.length && w.date.every(done) ? 'disabled' : ''}>${view.busy ? '채점하고 있어요…' : '채점하기'}</button></div></div>
     <p class="msg" role="status">${view.error ? `<strong>${esc(view.error)}</strong>` : esc(view.msg)}</p>
     ${count(w) === sh.items.length ? praise(w) : ''}
     <div class="sheet">
