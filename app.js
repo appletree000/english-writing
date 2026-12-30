@@ -1,7 +1,7 @@
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const WIDE = 1000, CELL_W = [560, 440, 280, 440, 360];   // 날짜 칸은 들어갈 낱말의 길이에 맞춘 너비
-const VERSION = 'english-writing-3';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
+const VERSION = 'english-writing-5';   // 앱을 새로 올릴 때 sw.js의 이름과 함께 올린다
 const LEVEL = '초등학교 5학년. EBS 기초 영문법 1권과 2권을 한 정도';
 
 // 수학 도우미와 같은 주소에 올려도 섞이지 않게 저장 이름을 다르게 한다.
@@ -97,7 +97,8 @@ const failed = e => { console.error('save', e); say('저장하지 못했어요. 
 const saveWork = (k = S.kid, id = view.sheet) => Store.set('work/' + k + '/' + id, work(id, k)).catch(failed);
 const setOf = () => { const { sheets, ...rest } = S; return rest; };
 const saveSet = () => Store.set('set', setOf()).catch(failed);
-const saveSheets = () => Store.set('sheets', Object.fromEntries(Object.entries(S.sheets).filter(([id]) => !bundled.has(id)))).catch(failed);
+// 문제지를 저장한다. 저장하지 못하면 화면의 문제지도 바꾸지 않는다.
+const keepSheets = async list => { try { await Store.set('sheets', Object.fromEntries(Object.entries({ ...S.sheets, ...Object.fromEntries(list.map(sh => [sh.id, sh])) }).filter(([id]) => !bundled.has(id) || list.some(sh => String(sh.id) === id)))); } catch (e) { throw Sync.wrong('save', { cause: e }); } };
 const dayKey = at => { const d = new Date(at); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
 const dayName = key => { const [y, m, d] = key.split('-').map(Number); return `${m}월 ${d}일 ${'일월화수목금토'[new Date(y, m - 1, d).getDay()]}요일`; };
 Grader.onCost(usd => { const m = S.use[dayKey(Date.now()).slice(0, 7)] ||= {}, u = m[S.kid] ||= { usd: 0, n: 0 }; u.usd += usd; u.n++; saveSet(); });
@@ -128,7 +129,7 @@ function home() {
     ${next && list.length > 1 ? `<button class="link" data-act="all" aria-expanded="${open}">${open ? '다른 번호 접기' : '다른 번호 보기'}</button>` : ''}
     ${open && groups.length > 1 ? `<div class="groups" role="group" aria-label="번호 묶음">${groups.map((g, i) => `<button data-group="${i}" aria-pressed="${i === at}">${num(g[0])}~${num(g.at(-1))}번<small>${g.filter(past).length} / ${g.length}</small></button>`).join('')}</div>` : ''}
     ${!list.length ? '<p>부모님 메뉴에서 문제지 파일을 넣어 주세요.</p>' : open ? `<section class="units">${groups[at].map(sh => button(uidOf(sh))).join('')}</section>${again.length ? `<section class="units again2"><h2>2차</h2>${again.map(button).join('')}</section>` : ''}` : ''}
-    <details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details>
+    ${Sync.line()}<details class="parent" ${view.parent ? 'open' : ''}><summary>부모님 메뉴</summary>${view.parent ? parent() : ''}</details>
   </div>`;
 }
 
@@ -152,6 +153,7 @@ function parent() {
     <h2>문제지</h2>
     <p>${list.length ? `${num(list[0])}번부터 ${num(list.at(-1))}번까지 들어 있습니다${made}. 새 파일을 넣어도 글씨와 채점 기록은 그대로입니다.` : '받은 문제지 파일을 넣어 주세요.'}</p>
     <button class="sub" data-act="pick">문제지 파일 넣기</button>
+    ${Sync.menu()}
     ${S.key ? key : ''}
     <h2>아이</h2>
     <p>해설은 아래에 적은 수준에 맞추어 나옵니다. 시작 번호보다 앞은 이미 끝낸 것으로 보고, 첫 화면에는 그다음 할 번호가 나옵니다. 20번, 30번처럼 10개 묶음을 1차로 끝내면 그 묶음을 2차로 한 번 더 풉니다.</p>
@@ -507,19 +509,22 @@ document.addEventListener('submit', async e => {
 document.addEventListener('change', e => { if (e.target.id === 'look') { view.look = e.target.value; view.answers = null; render(); $('#look').focus(); } if (e.target.id === 'day') { view.day = e.target.value; view.shown = null; render(); $('#day').focus(); } });
 $('#restore').addEventListener('change', async e => { const f = e.target.files[0]; if (f) await restoreBackup(f); e.target.value = ''; });
 const validSheet = sh => sh?.kind === 'english-writing-sheet' && /^[\w-]{1,20}$/.test(sh.id) && Array.isArray(sh.items) && sh.items.length > 0 && sh.items.every(x => Number.isInteger(x.no) && typeof x.ko === 'string' && typeof x.a === 'string' && Array.isArray(x.ok));
+async function putFile(f) {
+  const data = JSON.parse(await f.text()), list = data.kind === 'english-writing-set' ? data.sheets : [data];
+  if (!Array.isArray(list) || !list.length || !list.every(validSheet)) throw new Error('kind');
+  await keepSheets(list);
+  for (const sh of list) { S.sheets[sh.id] = sh; bundled.delete(sh.id); }
+  if (Number.isFinite(data.at)) S.made = data.at;
+  await loadWorks(); await saveSet(); render();
+  navigator.storage?.persist?.().catch(() => {});
+  return list;
+}
 $('#file').addEventListener('change', async e => {
-  for (const f of e.target.files) {
-    try {
-      const data = JSON.parse(await f.text()), list = data.kind === 'english-writing-set' ? data.sheets : [data];
-      if (!Array.isArray(list) || !list.length || !list.every(validSheet)) throw new Error('kind');
-      for (const sh of list) { S.sheets[sh.id] = sh; bundled.delete(sh.id); }
-      if (Number.isFinite(data.at)) S.made = data.at;
-      say(`${list.length > 1 ? list.length + '개 번호의' : num(list[0]) + '번'} 문제지를 넣었습니다.`);
-      navigator.storage?.persist?.().catch(() => {});
-    } catch (err) { console.error(err); say(`${f.name}은 문제지 파일이 아닙니다.`); }
+  const files = [...e.target.files]; e.target.value = '';
+  for (const f of files) {
+    try { const list = await putFile(f); say(`${list.length > 1 ? list.length + '개 번호의' : num(list[0]) + '번'} 문제지를 넣었습니다.`); }
+    catch (err) { if (err.code === 'save') failed(err); else { console.error(err); say(`${f.name}은 문제지 파일이 아닙니다.`); } }
   }
-  e.target.value = '';
-  await loadWorks(); await saveSheets(); await saveSet(); render();
 });
 
 (async () => {
@@ -540,6 +545,7 @@ $('#file').addEventListener('change', async e => {
       S.v = 3;
       await Store.swap([], [...all.map(([id, w]) => ['work/' + id, w]), ['set', setOf()]]);
     }
+    if (!window.SHEETS) Sync.start({ name: 'english-writing', files: ['영어작문_문제지.json'], calm: () => view.page === 'home' && !view.busy, say, put: putFile });
     render();
     if (location.protocol !== 'file:' && isSecureContext) navigator.serviceWorker?.register('sw.js').catch(() => {});
   } catch (e) { console.error(e); $('#app').textContent = '저장된 기록을 열지 못했어요. 브라우저를 닫았다가 다시 열어 주세요.'; }
